@@ -1,5 +1,5 @@
 {
-    "name": "netgen/remote-media-bundle",
+    "name": "se7enxweb/remote-media-bundle",
     "description": "Remote media core implementation",
     "type": "symfony-bundle",
     "keywords": [
@@ -59,6 +59,9 @@
     },
     "conflict": {
         "doctrine/common": "<3.1"
+    },
+    "replace": {
+        "netgen/remote-media-bundle": "self.version"
     },
     "autoload": {
         "psr-4": {
