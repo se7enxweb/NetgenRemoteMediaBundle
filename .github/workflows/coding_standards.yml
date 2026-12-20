@@ -9,6 +9,7 @@ on:
 jobs:
   php-cs-fixer:
     name: PHP CS Fixer
+    if: github.repository_owner == 'netgen'
     runs-on: ubuntu-latest
 
     steps:

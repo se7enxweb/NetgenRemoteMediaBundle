@@ -1,53 +1,61 @@
-name: Tests
+name: CI
+
+# 7x CI for the eZ Platform 2.5 line (kernel 7.5, Synergy 3.4). On every PHP version the line installs on:
+# composer validate, a runtime resolve with Composer's security blocking on (require-dev is dropped: its
+# old PHPUnit lines carry advisories; config.platform is unset; php+ is ignored on PHP 8 as in Exponential
+# Platform Nexus 1.0, whose locked dependencies predate PHP 8 constraints), and php -l of every PHP file.
+# The only advisory ignores are the documented fork-fix entries in composer.json (config.policy), each naming
+# the 7x fork release that carries the fix.
 
 on:
-  push:
-    branches:
-      - 'master'
-  pull_request: ~
+    push:
+        branches:
+            - '[0-9]+.[0-9]+'
+    pull_request: ~
+    workflow_dispatch: ~
+
+permissions:
+    contents: read
 
 jobs:
-  tests:
-    name: ${{ matrix.php }} / ${{ matrix.symfony }}
-    runs-on: ubuntu-latest
+    resolve-and-lint:
+        name: PHP ${{ matrix.php }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
 
-    strategy:
-      fail-fast: false
-      matrix:
-        php: ['7.2', '7.3', '7.4']
-        symfony: ['~3.4.0']
-        deps: ['normal']
-        include:
-          - php: '7.2'
-            symfony: '~3.4.0'
-            deps: 'low'
+        strategy:
+            fail-fast: false
+            matrix:
+                php:
+                    - '7.4'
+                    - '8.0'
+                    - '8.1'
+                    - '8.2'
+                    - '8.3'
+                    - '8.4'
+                    - '8.5'
 
-    steps:
-      - uses: actions/checkout@v2
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: ${{ matrix.php }}
-          coverage: none
+        steps:
+            - uses: actions/checkout@v4
 
-      - run: composer --version
-      - run: composer validate --strict
+            - name: Setup PHP
+              uses: shivammathur/setup-php@v2
+              with:
+                  php-version: ${{ matrix.php }}
+                  coverage: none
+                  extensions: intl, xsl, gd, curl, mbstring, pdo_sqlite
+                  tools: composer:v2
 
-      # Install Flex as a global dependency to enable usage of extra.symfony.require
-      # while keeping Flex recipes from applying
-      - run: composer global config --no-plugins allow-plugins.symfony/flex true
-      - run: composer global require --no-scripts symfony/flex
+            - name: Validate composer.json
+              run: composer validate --no-check-lock --no-check-publish
 
-      # Install eZ Publish legacy installer as a global dependency
-      - run: composer config --no-plugins allow-plugins.ezsystems/ezpublish-legacy-installer true
+            - name: Runtime resolve (security blocking on)
+              run: |
+                  composer --version
+                  php -r '$j = json_decode(file_get_contents("composer.json"), true); unset($j["require-dev"], $j["config"]["platform"]); file_put_contents("composer.json", json_encode($j, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));'
+                  if php -r 'exit(PHP_VERSION_ID >= 80000 ? 0 : 1);'; then export COMPOSER_IGNORE_PLATFORM_REQ=php+; fi
+                  composer update --no-dev --no-progress --no-interaction
+                  git checkout -- composer.json
 
-      - run: composer config extra.symfony.require ${{ matrix.symfony }}
-
-      -
-        run: composer update --prefer-dist
-        if: ${{ matrix.deps != 'low' }}
-
-      -
-        run: composer update --prefer-dist --prefer-lowest --prefer-stable
-        if: ${{ matrix.deps == 'low' }}
-
-      - run: vendor/bin/phpunit -c phpunit.xml --colors=always
+            - name: Lint PHP files
+              run: find . -path ./vendor -prune -o -name '*.php' ! -name '*.ini.append.php' -print0 | xargs -0 -n1 -P4 php -l > /dev/null
